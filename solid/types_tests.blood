@@ -1,0 +1,47 @@
+namespace solid
+
+@derive(Copy, std.Json, std.JsonSchema)
+priv enum Mood { Calm, Loud }
+
+@derive(Copy, std.Json, std.JsonSchema)
+priv enum Shape { Dot, Circle { radius: f64 } }
+
+@derive(std.Json, std.JsonSchema)
+priv struct Row {
+    id: u64,
+    /// Shown in bold.
+    label: str,
+    note: Option<str>,
+}
+
+@derive(std.Json, std.JsonSchema)
+@std.Json(rename_all: "camelCase")
+priv struct TableProps {
+    all_rows: Vec<Row>,
+    counts: Map<str, u32>,
+    is_open: bool = false,
+    mood: Mood,
+    shape: Shape,
+}
+
+test "props become a TypeScript type with the names the encoder uses" {
+    let types = Types.new()
+    types.add<TableProps>("TableProps")
+    let text = types.text()
+    assert text.starts_with("// Written by the server")
+    assert text.contains("export type TableProps = {\n  \"allRows\": Array<{\n    \"id\": number;\n    /** Shown in bold. */\n    \"label\": string;\n    \"note\": string | null;\n  }>;\n")
+    assert text.contains("\"counts\": Record<string, number>;")
+    assert text.contains("\"isOpen\": boolean;")
+    assert text.contains("\"mood\": \"Calm\" | \"Loud\";")
+    assert text.contains("\"shape\": \"Dot\" | {\n    \"Circle\": {\n      \"radius\": number;\n    };\n  };")
+}
+
+test "a comment in the source cannot end the one in TypeScript" {
+    let schema = std.json.Value.parse("{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\",\"description\":\"x */ y\"}}}")?
+    assert ts_type(schema, 0) == "{\n  /** x * / y */\n  \"a\": string;\n}"
+}
+
+test "a schema with no TypeScript counterpart is unknown" {
+    assert ts_type(std.json.Value.parse("{}")?, 0) == "unknown"
+    assert ts_type(std.json.Value.parse("{\"type\":\"array\"}")?, 0) == "unknown[]"
+}

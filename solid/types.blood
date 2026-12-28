@@ -1,0 +1,94 @@
+namespace solid
+
+/// TypeScript declarations for the Blood types your pages take, so the two halves cannot drift.
+///
+/// They come from [[std.JsonSchema]], which follows the same `@std.Json(..)` attributes as the
+/// encoder, so a renamed field is renamed here too. Two things they do not say: a field marked
+/// `omit_empty` can be missing from the JSON, and JavaScript rounds integers beyond 2^53.
+///
+/// ```blood
+/// let types = solid.Types.new()
+/// types.add<TodosProps>("TodosProps")
+/// std.sys.write_text("web/src/props.ts", types.text())?
+/// ```
+pub struct Types { priv out: str }
+
+pub fn Types.new() -> Types { Types { out: "// Written by the server from its Blood types. Do not edit.\n" } }
+
+/// Declares `T` as `export type name`. The types inside it are written out in place.
+pub fn Types.add<T: std.JsonSchema>(mut types: Types, name: str) {
+    let schema = T.json_schema()
+    types.out.push("\nexport type $name = ${ts_type(schema, 0)};\n")
+}
+
+/// The whole file.
+pub fn Types.text(types: Types) -> str { types.out.clone() }
+
+/// TypeScript for one JSON Schema. What it has no better word for is `unknown`.
+priv fn ts_type(schema: std.json.Value, depth: u64) -> str {
+    if schema.get_view("const") is .Some(only) { return only.encode() }
+    let shapes: Vec<str> = []
+    if schema.get_view("enum") is .Some(names) {
+        for i in 0..names.len() { if names.at_view(i) is .Some(name) { shapes.push(name.encode()) } }
+        return ts_union(shapes)
+    }
+    for key in ["oneOf", "anyOf"] {
+        if schema.get_view(key) is .Some(branches) {
+            for i in 0..branches.len() { if branches.at_view(i) is .Some(branch) { shapes.push(ts_type(branch, depth)) } }
+            return ts_union(shapes)
+        }
+    }
+    let .Some(kind) = schema.get_view("type") else { return "unknown" }
+    if kind.is_array() {
+        for i in 0..kind.len() { if kind.at_view(i) is .Some(name) { shapes.push(ts_named(schema, name.as_str() ?? "", depth)) } }
+        return ts_union(shapes)
+    }
+    ts_named(schema, kind.as_str() ?? "", depth)
+}
+
+priv fn ts_named(schema: std.json.Value, kind: str, depth: u64) -> str {
+    match kind {
+        "string" => "string",
+        "boolean" => "boolean",
+        "null" => "null",
+        "integer" | "number" => "number",
+        "array" => match schema.get_view("items") {
+            .Some(item) => "Array<${ts_type(item, depth)}>",
+            .None => "unknown[]",
+        },
+        "object" => ts_object(schema, depth),
+        _ => "unknown",
+    }
+}
+
+priv fn ts_object(schema: std.json.Value, depth: u64) -> str {
+    let .Some(fields) = schema.get_view("properties") else {
+        return match schema.get_view("additionalProperties") {
+            .Some(value) if value.is_object() => "Record<string, ${ts_type(value, depth)}>",
+            _ => "Record<string, unknown>",
+        }
+    }
+    let indent = "  ".repeat(depth + 1)
+    let out = "{\n"
+    match fields {
+        .Object { keys, values } => {
+            for i in 0..keys.len() {
+                let field = values.view_of()[i]
+                if field.get_view("description") is .Some(about) {
+                    let text = (about.as_str() ?? "").replace("*/", "* /").replace("\n", " ")
+                    out.push("$indent/** $text */\n")
+                }
+                out.push("$indent${std.json.encode(keys.view_of()[i])}: ${ts_type(field, depth + 1)};\n")
+            }
+        },
+        _ => (),
+    }
+    out.push("${"  ".repeat(depth)}}")
+    out
+}
+
+priv fn ts_union(shapes: Vec<str>) -> str {
+    let out: Vec<str> = []
+    for shape in shapes { if !out.contains(shape) { out.push(shape.clone()) } }
+    if out.is_empty() { "never" } else { std.text.join(out, " | ") }
+}
