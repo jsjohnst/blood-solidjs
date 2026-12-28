@@ -1,0 +1,99 @@
+/// Server rendering for `solid` with no JavaScript runtime to install or start: the script Vite built
+/// for the server runs on [blood-web](https://github.com/adonm/blood-web)'s engine, which is Blood too.
+namespace solid.ssr
+
+/// The script did not start, so no page could be rendered.
+pub struct Error { pub message: str }
+
+@derive(Copy)
+pub struct Options {
+    /// How many steps of the engine one page may take before the browser renders it instead.
+    pub max_steps: u64 = 20_000_000,
+    /// How many bytes of text the engine may gather before a new one replaces it. The engine frees
+    /// everything else after each page, but never text. Starting one takes tens of milliseconds, in
+    /// which other requests wait.
+    pub max_text: u64 = 67_108_864,
+}
+
+/// Renders each page with `script`, from [[solid.Bundle.server_script]]. An empty script, as in
+/// development, leaves every page to the browser.
+///
+/// A page that throws or takes too long is logged as a warning and left to the browser. The engine
+/// renders one page at a time and keeps the script's module state between them, so a signal or store
+/// outside a component is shared by every visitor.
+pub layer Embedded(move script: str, options: Options): solid.Renderer needs { std.Log } fails { Error } {
+    let engine: std.sync.Mutex<Engine> = shared_engine(script)?
+
+    fn render(page: str) -> Option<solid.Rendered> {
+        if script.is_empty() { return .None }
+        let outcome: Result<solid.Rendered, str> = .Err("")
+        let said: Vec<str> = []
+        engine.with { mut e =>
+            outcome = e.render(page, options.max_steps)
+            said = e.vm.take_console()
+            if e.stopped_midway || e.text > options.max_text {
+                if (try Engine.start(script)) is .Ok(fresh) { e = fresh }
+            }
+        }
+        for line in said { std.Log.info(line) }
+        match move outcome {
+            .Ok(made) => .Some(made),
+            .Err(cause) => {
+                std.Log.warn("a page did not render on the server, so the browser renders it", [.Str("cause", cause)])
+                .None
+            },
+        }
+    }
+}
+
+priv struct Engine {
+    vm: js.Vm,
+    /// The last page ended in the engine and not in the script, which may have been changing its own
+    /// state. Start another before the next page.
+    stopped_midway: bool = false,
+    /// Bytes of text gathered since the script started, and how many strings they are counted from.
+    text: u64 = 0,
+    counted: u64 = 0,
+}
+
+/// What a string costs the engine on top of its bytes, roughly.
+priv const STRING_COST: u64 = 64
+
+priv const RENDER: str = "bloodSolidRender(bloodSolidPage)"
+
+priv fn Engine.start(script: str) -> Engine fails { Error } {
+    let vm = js.Vm.new()
+    if !script.is_empty() { let _ = vm.eval_str(script) catch { e => fail Error { message: e.message() } } }
+    let counted = vm.heap.strings.len()
+    Engine { vm, counted }
+}
+
+priv fn shared_engine(script: str) -> std.sync.Mutex<Engine> fails { Error } { std.sync.Mutex.new(Engine.start(script)?) }
+
+/// What the script answers with.
+@derive(std.Json)
+priv struct Answer { head: str, body: str, error: Option<str> }
+
+/// Renders one page, and frees what the engine used for it.
+priv fn Engine.render(mut e: Engine, page: str, max_steps: u64) -> Result<solid.Rendered, str> {
+    let out = e.run(page, max_steps)
+    let _ = e.vm.collect_garbage()
+    for i in e.counted..e.vm.heap.strings.len() { e.text += e.vm.heap.strings[i].len() + STRING_COST }
+    e.counted = e.vm.heap.strings.len()
+    out
+}
+
+priv fn Engine.run(mut e: Engine, page: str, max_steps: u64) -> Result<solid.Rendered, str> {
+    e.vm.instructions = 0
+    e.vm.max_instructions = max_steps
+    e.vm.set_global_str("bloodSolidPage", page)
+    let text = e.vm.eval_str(RENDER) catch {
+        fault => {
+            e.stopped_midway = true
+            return .Err(fault.message())
+        },
+    }
+    let answer = std.json.decode<Answer>(text) catch { std.json.Bad => return .Err("the script did not answer with a page") }
+    if answer.error is .Some(cause) { return .Err(cause) }
+    .Ok(solid.Rendered { head: answer.head, body: answer.body })
+}

@@ -1,0 +1,13 @@
+/// Renders `solid` pages inside the server's own process, on a JavaScript engine written in Blood.
+/// A package of its own, because the engine is far larger than the rest.
+Package {
+    name: "solid.ssr"
+    version: "0.1.0"
+    // Passed on to `solid`. The engine gets none.
+    caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler]
+    deps: [
+        Dep { name: "solid", caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        // The first commits for Blood 0.0.25: its latest tag, v0.12.0, is for 0.0.22.
+        Dep { name: "js", source: .Git { url: "https://github.com/adonm/blood-web.git", rev: "2f0878860cba76d26944ba7b1ba2519f8d85b2da", path: "pkg/js" }, caps: [] }
+    ]
+}

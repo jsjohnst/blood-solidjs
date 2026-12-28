@@ -1,0 +1,46 @@
+{
+  "name": "blood-solidjs",
+  "version": "0.1.0",
+  "description": "The browser and build half of the solid package for Blood: a Vite plugin and a small Solid runtime",
+  "license": "MIT",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jsjohnst/blood-solidjs.git"
+  },
+  "keywords": ["blood", "blood-lang", "solidjs", "ssr", "vite-plugin"],
+  "files": ["js", "!js/*.test.js"],
+  "exports": {
+    ".": "./js/index.ts",
+    "./client": "./js/client.tsx",
+    "./ssr": "./js/ssr.tsx",
+    "./vite": {
+      "types": "./js/vite.d.ts",
+      "default": "./js/vite.js"
+    }
+  },
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --test js/*.test.js",
+    "test:e2e": "playwright test"
+  },
+  "peerDependencies": {
+    "@solidjs/vite-plugin": "^3.0.1",
+    "@solidjs/web": "^2.0.6",
+    "solid-js": "^2.0.6",
+    "vite": "^8.0.0 || ^9.0.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@solidjs/vite-plugin": "^3.0.1",
+    "@solidjs/web": "^2.0.6",
+    "@types/node": "^26.0.0",
+    "solid-js": "^2.0.6",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}
