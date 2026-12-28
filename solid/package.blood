@@ -1,0 +1,11 @@
+/// SolidJS pages for Blood's `http` server: typed props, built assets and the HTML around them.
+Package {
+    name: "solid"
+    version: "0.1.0"
+    // The package itself opens nothing. These are what `http` may use once an app serves with it.
+    caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler]
+    deps: [
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "html", source: .Blood, caps: [] }
+    ]
+}
