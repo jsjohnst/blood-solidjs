@@ -209,7 +209,12 @@ npx playwright install chromium && npm run test:e2e
 
 `solid/` and `solid/ssr/` are the Blood packages, `js/` is the npm one, and one tag releases them together. Run the example with `./dist/todos` from the root of the repository. The website in `site/` is made from this file and the comments in the source: `cd site && npm install && npm run build`.
 
-Every push to `main` updates the [`edge` build](https://github.com/jsjohnst/blood-solidjs/releases/tag/edge) and the website. To release, set the version in `package.json` and both `package.blood` files, describe it in `CHANGELOG.md`, then push a tag such as `v0.2.0`.
+Every push to `main` updates the [`edge` build](https://github.com/jsjohnst/blood-solidjs/releases/tag/edge) and the website. To release:
+
+1. Set the version with `npm version 0.2.0 --no-git-tag-version`, in `solid/package.blood` and `solid/ssr/package.blood`, and in the install steps above.
+2. In `CHANGELOG.md`, change the `Unreleased` heading to the version.
+3. Check that they agree with `node scripts/release-notes.mjs v0.2.0`, which prints the notes.
+4. Merge that, then tag it and push the tag: `git tag v0.2.0 && git push origin v0.2.0`.
 
 ## License
 
