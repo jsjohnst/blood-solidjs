@@ -1,0 +1,13 @@
+/// A todo list: Solid pages with typed props, rendered on the server, over Blood's `http`.
+Package {
+    name: "todos"
+    version: "0.1.0"
+    entry: "todos.main"
+    deps: [
+        Dep { name: "solid", caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "solid.ssr", caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "html", source: .Blood, caps: [] }
+        Dep { name: "log", source: .Blood, caps: [.Clock, .Env, .Fs, .Stdio] }
+    ]
+}

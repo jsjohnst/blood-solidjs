@@ -1,0 +1,19 @@
+{
+  "name": "todos-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build"
+  },
+  "dependencies": {
+    "@solidjs/web": "^2.0.6",
+    "solid-js": "^2.0.6"
+  },
+  "devDependencies": {
+    "@solidjs/vite-plugin": "^3.0.1",
+    "blood-solidjs": "file:../../..",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}

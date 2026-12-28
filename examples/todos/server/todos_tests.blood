@@ -1,0 +1,32 @@
+namespace todos
+
+priv const DATA: str = "X-Blood-Solid: true\r\n"
+priv const FORM: str = "X-Blood-Solid: true\r\nContent-Type: application/x-www-form-urlencoded\r\n"
+
+priv fn text_of(res: http.Response) -> str {
+    match res.body {
+        .Text(text) => text.clone(),
+        .Empty | .Bytes(_) | .SizedEmpty(_) => "",
+    }
+}
+
+test "a todo can be added, ticked off and removed" {
+    provide { Web.Memory, Web.Http.App, solid.Renderer.Browser, solid.Site(solid.Bundle.dev(), solid.Options {}) } {
+        let added = http.call(.Post, "/", FORM, "title=Buy+milk")
+        assert added.status == 204 && added.header("X-Blood-Solid-Location") == .Some("/")
+        assert text_of(http.call(.Get, "/", DATA)).contains("{\"id\":3,\"title\":\"Buy milk\",\"done\":false}")
+        assert http.call(.Post, "/todos/3/toggle").status == 303
+        assert text_of(http.call(.Get, "/", DATA)).contains("\"title\":\"Buy milk\",\"done\":true")
+        assert http.call(.Post, "/todos/3/remove").status == 303
+        assert !text_of(http.call(.Get, "/", DATA)).contains("Buy milk")
+        assert http.call(.Post, "/todos/9/toggle").status == 404
+    }
+}
+
+test "a refused title comes back with the page" {
+    provide { Web.Memory, Web.Http.App, solid.Renderer.Browser, solid.Site(solid.Bundle.dev(), solid.Options {}) } {
+        let refused = http.call(.Post, "/", FORM, "title=+")
+        assert refused.status == 422
+        assert text_of(refused).contains("\"error\":\"Give a title")
+    }
+}

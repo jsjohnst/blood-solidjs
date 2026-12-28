@@ -1,0 +1,99 @@
+namespace todos
+
+@derive(std.Json, std.JsonSchema)
+pub struct Todo { id: u64, title: str, done: bool }
+
+/// The props of `web/src/pages/Todos.tsx`.
+@derive(std.Json, std.JsonSchema)
+pub struct TodosProps {
+    todos: Vec<Todo>,
+    /// Why the last title was refused.
+    error: Option<str>,
+}
+
+/// The props of `web/src/pages/About.tsx`.
+@derive(std.Json, std.JsonSchema)
+pub struct AboutProps { blood: str }
+
+/// `web/src/props.ts`, which `todos types` writes. CI checks that it is current.
+pub fn typescript() -> str {
+    let types = solid.Types.new()
+    types.add<TodosProps>("TodosProps")
+    types.add<AboutProps>("AboutProps")
+    types.text()
+}
+
+/// The body of the form that adds a todo.
+@derive(http.Query)
+priv struct NewTodo { title: str }
+
+@derive(http.Api)
+pub service Web {
+    @http.get(path: "/")
+    fn todos() -> http.Response
+
+    @http.post(path: "/")
+    @http.form(new)
+    fn add(new: NewTodo) -> http.Response
+
+    @http.post(path: "/todos/{id}/toggle")
+    fn toggle(id: u64) -> http.Response fails { std.NotFound }
+
+    @http.post(path: "/todos/{id}/remove")
+    fn remove(id: u64) -> http.Response
+
+    @http.get(path: "/about")
+    fn about() -> http.Response
+}
+
+priv struct Data { todos: Vec<Todo>, next: u64 }
+
+/// Keeps the todos in memory, for everyone who visits. An app of your own would have a database here.
+pub layer Web.Memory: Web {
+    let data: std.sync.Mutex<Data> = std.sync.Mutex.new(first_data())
+
+    fn todos() -> http.Response { solid.page("Todos", TodosProps { todos: list(data), error: .None }) }
+
+    fn add(new: NewTodo) -> http.Response {
+        let title = new.title.trim()
+        if title.is_empty() || title.len() > 80 {
+            return solid.page("Todos", TodosProps { todos: list(data), error: .Some("Give a title of 1 to 80 characters.") }, 422)
+        }
+        data.with { mut d =>
+            d.todos.push(Todo { id: d.next, title: title.clone(), done: false })
+            d.next += 1
+        }
+        solid.redirect("/")
+    }
+
+    fn toggle(id: u64) -> http.Response fails { std.NotFound } {
+        let found = false
+        data.with { mut d =>
+            for todo in mut d.todos {
+                if todo.id == id {
+                    todo.done = !todo.done
+                    found = true
+                }
+            }
+        }
+        if !found { fail std.NotFound {} }
+        solid.redirect("/")
+    }
+
+    fn remove(id: u64) -> http.Response {
+        data.with { mut d => d.todos.retain({ todo => todo.id != id }) }
+        solid.redirect("/")
+    }
+
+    fn about() -> http.Response { solid.page("About", AboutProps { blood: "0.0.25" }) }
+}
+
+priv fn first_data() -> Data {
+    Data { todos: [Todo { id: 1, title: "Write a handler", done: true }, Todo { id: 2, title: "Write a page", done: false }], next: 3 }
+}
+
+priv fn list(data: std.sync.Mutex<Data>) -> Vec<Todo> {
+    let out: Vec<Todo> = []
+    data.with { mut d => out = d.todos.clone() }
+    out
+}

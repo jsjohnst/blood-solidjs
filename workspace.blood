@@ -1,5 +1,5 @@
 Workspace {
-    members: ["solid", "solid/ssr"]
+    members: ["solid", "solid/ssr", "examples/todos/server"]
     toolchain: "0.0.25"
     // What Blood's own `http` package needs from the packages under it.
     grants: [

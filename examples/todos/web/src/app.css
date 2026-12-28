@@ -1,0 +1,13 @@
+:root { color-scheme: light dark; font: 1.05rem/1.5 system-ui, sans-serif; --accent: #b3122e; }
+body { max-width: 34rem; margin: 3rem auto; padding: 0 1rem; }
+nav { display: flex; gap: 1rem; }
+nav a { color: inherit; }
+nav a[aria-current="page"] { color: var(--accent); font-weight: 600; text-decoration: none; }
+ul { list-style: none; padding: 0; }
+li { display: flex; justify-content: space-between; padding: 0.3rem 0; border-bottom: 1px solid #8884; }
+li button { border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
+.tick::before { content: "○ " / ""; }
+.tick.done { opacity: 0.6; text-decoration: line-through; }
+.tick.done::before { content: "● " / ""; color: var(--accent); }
+input { font: inherit; padding: 0.3rem 0.5rem; }
+[role="alert"] { color: var(--accent); }

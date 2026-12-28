@@ -1,0 +1,36 @@
+namespace todos
+
+priv const WEB: str = "examples/todos/web"
+
+/// `todos` serves the built pages, `todos dev` takes them from Vite instead, and `todos types` writes
+/// the TypeScript types of their props. Run it from the root of the repository.
+pub fn main() -> u8 fails { http.RouteConflict } {
+    provide { std.sys.Host, std.sys.Threads.Live, std.Log.Null, log.Stderr(log.Stderr.Config {}) } {
+        try {
+            let command = std.sys.Env.arg(0) ?? "serve"
+            if command == "types" {
+                std.sys.write_text("$WEB/src/props.ts", typescript())?
+                return 0
+            }
+            let bundle = if command == "dev" { solid.Bundle.dev() } else { solid.Bundle.load("$WEB/dist")? }
+            let script = bundle.server_script()
+            let options = solid.Options { title: "Todos", head: html.Html.raw_trusted("<link rel=\"icon\" href=\"/icon.svg\">") }
+            provide { Web.Memory, Web.Http.App, solid.ssr.Embedded(script, solid.ssr.Options {}), solid.Site(bundle, options) } {
+                std.sys.Stdio.eprintln("http://localhost:8080")
+                http.serve(8080)?
+            }
+            0
+        } catch {
+            solid.Bundle.Error.NotBuilt(dir) => stop("$dir is not built: run `npm run build` in $WEB"),
+            solid.Bundle.Error.BadManifest(path) => stop("$path is not from this version of blood-solidjs"),
+            solid.ssr.Error { message } => stop("the server script did not start: $message"),
+            std.sys.IoError { path, kind, .. } => stop("$path: $kind"),
+            _ => ?,
+        }
+    }
+}
+
+priv fn stop(why: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(why)
+    1
+}
