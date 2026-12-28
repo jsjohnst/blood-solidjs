@@ -21,22 +21,18 @@ pub struct Options {
 /// A page that throws or takes too long is logged as a warning and left to the browser. The engine
 /// renders one page at a time and keeps the script's module state between them, so a signal or store
 /// outside a component is shared by every visitor.
-pub layer Embedded(move script: str, options: Options): solid.Renderer needs { std.Log } fails { Error } {
-    let engine: std.sync.Mutex<Engine> = shared_engine(script)?
+pub layer Embedded(move script: str, options: Options): solid.Renderer needs { std.Log, std.sys.Threads } fails { Error } {
+    let engine: std.sync.Mutex<Option<Engine>> = shared_engine(script)?
 
     fn render(page: str) -> Option<solid.Rendered> {
         if script.is_empty() { return .None }
-        let outcome: Result<solid.Rendered, str> = .Err("")
-        let said: Vec<str> = []
-        engine.with { mut e =>
-            outcome = e.render(page, options.max_steps)
-            said = e.vm.take_console()
-            if e.stopped_midway || e.text > options.max_text {
-                if (try Engine.start(script)) is .Ok(fresh) { e = fresh }
-            }
+        let done = Done { outcome: .Err("") }
+        engine.with { mut held =>
+            done = on_deep_stack(Job { engine: std.mem.take(mut held), script: script.clone(), page: page.clone(), options })
+            held = std.mem.take(mut done.engine)
         }
-        for line in said { std.Log.info(line) }
-        match move outcome {
+        for line in done.said { std.Log.info(line) }
+        match move done.outcome {
             .Ok(made) => .Some(made),
             .Err(cause) => {
                 std.Log.warn("a page did not render on the server, so the browser renders it", [.Str("cause", cause)])
@@ -44,6 +40,52 @@ pub layer Embedded(move script: str, options: Options): solid.Renderer needs { s
             },
         }
     }
+}
+
+/// How much stack a render may use. The engine stops a script at 512 nested calls, but components
+/// inside components use more than an ordinary thread has long before that, which would end the
+/// process. Here 512 calls used about 9 MB. The system only provides the part that is used.
+priv const STACK_BYTES: u64 = 268_435_456
+
+/// The engine goes along to the thread that uses it, and comes back in [[Done]].
+priv struct Job {
+    engine: Option<Engine>,
+    script: str,
+    /// Empty to start the engine and no more.
+    page: str,
+    options: Options,
+}
+
+priv struct Done {
+    engine: Option<Engine> = .None,
+    outcome: Result<solid.Rendered, str>,
+    said: Vec<str> = [],
+}
+
+priv fn on_deep_stack(move job: Job) -> Done needs { std.sys.Threads } {
+    let started = std.sys.Thread.spawn(job, std.sys.Thread.Options { name: .Some("solid.ssr"), stack_bytes: .Some(STACK_BYTES) }) { move job => Job.run(job) }
+    match move started {
+        .Ok(thread) => std.sys.Thread.join(thread),
+        .Err(refused) => Done { engine: refused.arg.engine, outcome: .Err("the system did not start a thread") },
+    }
+}
+
+fn Job.run(move job: Job) -> Done {
+    let script = job.script
+    let held = job.engine
+    if held is .None {
+        match move (try Engine.start(script)) {
+            .Ok(fresh) => held = .Some(fresh),
+            .Err(e) => return Done { outcome: .Err(e.message) },
+        }
+    }
+    let .Some(e) = move held else { return Done { outcome: .Err("") } }
+    if job.page.is_empty() { return Done { engine: .Some(e), outcome: .Err("") } }
+    let outcome = e.render(job.page, job.options.max_steps)
+    let said = e.vm.take_console()
+    // Without an engine, the next page starts one.
+    let engine: Option<Engine> = if e.stopped_midway || e.text > job.options.max_text { .None } else { .Some(e) }
+    Done { engine, outcome, said }
 }
 
 priv struct Engine {
@@ -68,7 +110,12 @@ priv fn Engine.start(script: str) -> Engine fails { Error } {
     Engine { vm, counted }
 }
 
-priv fn shared_engine(script: str) -> std.sync.Mutex<Engine> fails { Error } { std.sync.Mutex.new(Engine.start(script)?) }
+/// Starts the engine now, so that a script that can't run stops the server from starting.
+priv fn shared_engine(script: str) -> std.sync.Mutex<Option<Engine>> needs { std.sys.Threads } fails { Error } {
+    let done = on_deep_stack(Job { engine: .None, script: script.clone(), page: "", options: Options {} })
+    if done.engine is .None { fail Error { message: match done.outcome { .Err(cause) => cause.clone(), .Ok(_) => "" } } }
+    std.sync.Mutex.new(std.mem.take(mut done.engine))
+}
 
 /// What the script answers with.
 @derive(std.Json)

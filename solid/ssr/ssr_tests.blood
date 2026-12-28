@@ -7,6 +7,9 @@ globalThis.bloodSolidRender = text => {
   const page = JSON.parse(text);
   if (page.component === "Broken") return JSON.stringify({ head: "", body: "", error: "Error: no" });
   if (page.component === "Throws") throw new Error("escaped");
+  // Every level goes through the engine's own code and back, which takes the most stack.
+  const nest = n => (n === 0 ? "end" : [n].map(() => nest(n - 1))[0]);
+  if (page.component === "Nested") return JSON.stringify({ head: "", body: nest(page.props.depth), error: null });
   if (page.component === "Endless") for (;;) pages++;
   pages++;
   return JSON.stringify({ head: "<title>é</title>", body: `<p>${page.props.name} ${pages}</p>`, error: null });
@@ -23,14 +26,14 @@ priv fn body_of(page: str) -> str needs { solid.Renderer } {
 }
 
 test "a page renders in the server's process" {
-    provide { std.Log.Null, Embedded(SCRIPT.clone(), Options {}) } {
+    provide { std.Log.Null, std.sys.Threads.Live, Embedded(SCRIPT.clone(), Options {}) } {
         assert solid.Renderer.render(HELLO) == .Some(solid.Rendered { head: "<title>é</title>", body: "<p>Ada 1</p>" })
         assert body_of(HELLO) == "<p>Ada 2</p>"
     }
 }
 
 test "a page that throws is left to the browser, and the next one renders" {
-    provide { std.Log.Null, Embedded(SCRIPT.clone(), Options {}) } {
+    provide { std.Log.Null, std.sys.Threads.Live, Embedded(SCRIPT.clone(), Options {}) } {
         assert body_of(r#"{"component":"Broken"}"#) == "(browser)"
         assert body_of(HELLO) == "<p>Ada 1</p>"
         assert body_of(r#"{"component":"Throws"}"#) == "(browser)"
@@ -39,31 +42,42 @@ test "a page that throws is left to the browser, and the next one renders" {
 }
 
 test "a page that never ends is stopped, and the engine starts again" {
-    provide { std.Log.Null, Embedded(SCRIPT.clone(), Options { max_steps: 100_000 }) } {
+    provide { std.Log.Null, std.sys.Threads.Live, Embedded(SCRIPT.clone(), Options { max_steps: 100_000 }) } {
         assert body_of(HELLO) == "<p>Ada 1</p>"
         assert body_of(r#"{"component":"Endless"}"#) == "(browser)"
         assert body_of(HELLO) == "<p>Ada 1</p>"
     }
 }
 
+test "deeply nested components render, and without end they do not take the server down" {
+    provide { std.Log.Null, std.sys.Threads.Live, Embedded(SCRIPT.clone(), Options {}) } {
+        assert body_of(r#"{"component":"Nested","props":{"depth":200}}"#) == "end"
+        assert body_of(r#"{"component":"Nested","props":{"depth":1000000}}"#) == "(browser)"
+        assert body_of(HELLO).starts_with("<p>Ada")
+    }
+}
+
 test "an engine that has gathered too much text is replaced" {
-    provide { std.Log.Null, Embedded(SCRIPT.clone(), Options { max_text: 0 }) } {
+    provide { std.Log.Null, std.sys.Threads.Live, Embedded(SCRIPT.clone(), Options { max_text: 0 }) } {
         assert body_of(HELLO) == "<p>Ada 1</p>"
         assert body_of(HELLO) == "<p>Ada 1</p>"
     }
 }
 
 test "without a script every page is the browser's" {
-    provide { std.Log.Null, Embedded("", Options {}) } { assert body_of(HELLO) == "(browser)" }
+    provide { std.Log.Null, std.sys.Threads.Live, Embedded("", Options {}) } { assert body_of(HELLO) == "(browser)" }
 }
 
-priv fn start_fault(script: str) -> str {
-    try {
-        provide { std.Log.Null, Embedded(script.clone(), Options {}) } { body_of(HELLO) }
+test "a script that cannot be read is an error at startup" {
+    let fault = try {
+        provide { std.Log.Null, std.sys.Threads.Live, Embedded("this is not javascript", Options {}) } { body_of(HELLO) }
     } catch { Error { message } => message }
+    assert fault.contains("SyntaxError")
 }
 
-test "a script that cannot start is an error at startup" {
-    assert start_fault("this is not javascript").contains("SyntaxError")
-    assert start_fault("missing()").contains("missing")
+test "a script that throws while it starts is an error at startup" {
+    let fault = try {
+        provide { std.Log.Null, std.sys.Threads.Live, Embedded("missing()", Options {}) } { body_of(HELLO) }
+    } catch { Error { message } => message }
+    assert fault.contains("missing")
 }

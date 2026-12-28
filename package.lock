@@ -1,6 +1,24 @@
 Lock {
   deps: [
     LockedDep {
+      name: "color"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.25"
+      commit: "427981f4d5a53da52eaa1f70b75170bd23c2de46"
+      hash: "blake3:4e9d1afb0cf5799e6a700e3724412e211031b3ce37aa2a5ae4a3024f2fbf1aea"
+      path: "pkg/color"
+    }
+    LockedDep {
+      name: "css"
+      url: "https://github.com/adonm/blood-web.git"
+      version: "0.9.0"
+      commit: "2f0878860cba76d26944ba7b1ba2519f8d85b2da"
+      hash: "blake3:7f09e37eb1a6f4bd5d5cdaeca8e29b7c4c86791d4a5e760ff9dea89d0ce0f709"
+      path: "pkg/css"
+      deps: ["color", "motion", "web_html"]
+    }
+    LockedDep {
       name: "html"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"
@@ -19,6 +37,42 @@ Lock {
       path: "pkg/http"
       deps: ["html", "schedule", "tls", "tls.io"]
       caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler]
+    }
+    LockedDep {
+      name: "js"
+      url: "https://github.com/adonm/blood-web.git"
+      version: "0.9.0"
+      commit: "2f0878860cba76d26944ba7b1ba2519f8d85b2da"
+      hash: "blake3:95774d0efa30a7ce635e022cebc1238ae015c99f5080695f906559b3d05ac2ed"
+      path: "pkg/js"
+      deps: ["css", "layout", "regex", "web_cap", "web_html", "webidl", "xml"]
+    }
+    LockedDep {
+      name: "layout"
+      url: "https://github.com/adonm/blood-web.git"
+      version: "0.9.0"
+      commit: "2f0878860cba76d26944ba7b1ba2519f8d85b2da"
+      hash: "blake3:ee426ab531ea1f5e73c6a93b6ec9281bf14fd9f096bf524a4c9cb7e6635dc7d3"
+      path: "pkg/layout"
+      deps: ["css", "web_html"]
+    }
+    LockedDep {
+      name: "motion"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.25"
+      commit: "427981f4d5a53da52eaa1f70b75170bd23c2de46"
+      hash: "blake3:476683addcae8391cecd627aca49806035c7c1797df3788368155657e2fed84f"
+      path: "pkg/motion"
+    }
+    LockedDep {
+      name: "regex"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.25"
+      commit: "427981f4d5a53da52eaa1f70b75170bd23c2de46"
+      hash: "blake3:e872fa29f55fc1729be6d6f2e55ee4ea6b66c0b7a0e097bbde3ee8ccb839b60d"
+      path: "pkg/regex"
     }
     LockedDep {
       name: "schedule"
@@ -47,6 +101,40 @@ Lock {
       path: "pkg/tls/io"
       deps: ["tls"]
       caps: [.Fs, .Net]
+    }
+    LockedDep {
+      name: "web_cap"
+      url: "https://github.com/adonm/blood-web.git"
+      version: "0.9.0"
+      commit: "2f0878860cba76d26944ba7b1ba2519f8d85b2da"
+      hash: "blake3:ca3ee7e9fcc1ae6472c6073cf369271573822872a95ceae1c3d0eade8eb41ac9"
+      path: "pkg/web-cap"
+    }
+    LockedDep {
+      name: "web_html"
+      url: "https://github.com/adonm/blood-web.git"
+      version: "0.9.0"
+      commit: "2f0878860cba76d26944ba7b1ba2519f8d85b2da"
+      hash: "blake3:149dec72c573cd4b08cb863bd4ce3a2cb8241210502bfe27c846587cd9ab8d88"
+      path: "pkg/html"
+      deps: ["html"]
+    }
+    LockedDep {
+      name: "webidl"
+      url: "https://github.com/adonm/blood-web.git"
+      version: "0.9.0"
+      commit: "2f0878860cba76d26944ba7b1ba2519f8d85b2da"
+      hash: "blake3:61b95e804cb0612433f6f8470af6846ade39964c07e44e7b1fcb2dd2558192dc"
+      path: "pkg/webidl"
+    }
+    LockedDep {
+      name: "xml"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.25"
+      commit: "427981f4d5a53da52eaa1f70b75170bd23c2de46"
+      hash: "blake3:d58d0c2b36e1df8e3498c151b0ec8464c39fba5f8e1ee25e1fbb2860a5a1f815"
+      path: "pkg/xml"
     }
   ]
 }
