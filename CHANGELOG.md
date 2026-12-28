@@ -2,6 +2,10 @@
 
 Minor releases may break compatibility before 1.0.
 
+## Unreleased
+
+- A link clicked while a form is being sent is no longer cancelled when the server has a new build.
+
 ## 0.1.0
 
 First release, for Blood 0.0.25 and Solid 2.0.

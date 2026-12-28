@@ -40,6 +40,8 @@ interface VisitOptions {
   type?: string;
   /** How many redirects led here. */
   hops?: number;
+  /** Nobody asked for this visit, so it never loads a document: that would cancel one on its way. */
+  quiet?: boolean;
 }
 
 /** The one page this tab shows, and how it gets the next. */
@@ -106,7 +108,7 @@ export class Router implements Session {
     const reads = options.method === undefined;
     if (url.origin !== location.origin) {
       if (!reads) throw new TypeError(`Cannot submit to another site: ${url.origin}`);
-      location.assign(url);
+      if (!options.quiet) location.assign(url);
       return false;
     }
     this.#supersede();
@@ -123,7 +125,7 @@ export class Router implements Session {
       } catch (error) {
         if (!reads) throw error;
         // Offline, or sent to another site. A full load shows the visitor which.
-        if (this.#visit === visit) loadDocument(url);
+        if (this.#visit === visit && !options.quiet) loadDocument(url);
         return false;
       }
       const target = response.headers.get(LOCATION);
@@ -134,18 +136,18 @@ export class Router implements Session {
         // The visit that came after a submission may show how things were before it.
         if (this.#visit !== visit) return reads ? false : await this.#refresh();
         if (reads && !next.hash) next.hash = url.hash;
-        const { keepScroll, scroll, history, hops = 0 } = options;
+        const { keepScroll, scroll, history, quiet, hops = 0 } = options;
         // The browser has an error page for redirects that never end.
         if (hops === 20) {
-          loadDocument(next);
+          if (!quiet) loadDocument(next);
           return false;
         }
-        return await this.visit(next, { keepScroll, scroll, history, hops: hops + 1 });
+        return await this.visit(next, { keepScroll, scroll, history, quiet, hops: hops + 1 });
       }
       const landed = new URL(response.url);
       if (response.headers.get(HEADER) !== "true") {
         if (!reads && !response.redirected) throw new ResponseError(response);
-        if (this.#visit === visit) loadDocument(reads ? url : landed);
+        if (this.#visit === visit && !options.quiet) loadDocument(reads ? url : landed);
         return false;
       }
       const page = (await response.json()) as PageData;
@@ -154,7 +156,7 @@ export class Router implements Session {
       const stays = !reads && !response.redirected;
       if (page.version !== this.#version) {
         // The server has a newer build, whose pages these scripts may not know.
-        loadDocument(stays ? new URL(location.href) : landed);
+        if (!options.quiet) loadDocument(stays ? new URL(location.href) : landed);
         return false;
       }
       const component = await this.#load(page.component);
@@ -176,7 +178,7 @@ export class Router implements Session {
 
   async #refresh(): Promise<boolean> {
     while (this.#visit) await new Promise<void>(done => this.#waiting.push(done));
-    return this.visit(new URL(location.href), { history: "replace", keepScroll: true });
+    return this.visit(new URL(location.href), { history: "replace", keepScroll: true, quiet: true });
   }
 
   #settle(): void {
