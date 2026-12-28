@@ -1,0 +1,20 @@
+name: Set up
+description: Installs Blood at the version workspace.blood pins, and Node.js
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 24
+        package-manager-cache: false
+    - name: Install Blood
+      shell: bash
+      run: |
+        version="$(sed -n 's/^ *toolchain: "\(.*\)"$/\1/p' workspace.blood)"
+        curl -fsSL --retry 3 -o "$RUNNER_TEMP/install.sh" "https://raw.githubusercontent.com/anomalyco/blood/v${version}/tools/install/install.sh"
+        sh "$RUNNER_TEMP/install.sh" --version "${version}"
+        echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+    - name: Fetch Blood packages
+      shell: bash
+      run: blood pkg fetch

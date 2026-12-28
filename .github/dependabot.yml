@@ -1,0 +1,14 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directories: ["/", "/.github/actions/setup"]
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7 }
+    groups:
+      actions: { patterns: ["*"] }
+  - package-ecosystem: npm
+    directories: ["/", "/site", "/examples/todos/web"]
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7 }
+    groups:
+      npm: { patterns: ["*"] }

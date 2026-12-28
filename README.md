@@ -1,10 +1,16 @@
 # blood-solidjs
 
+[![Build](https://github.com/jsjohnst/blood-solidjs/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/jsjohnst/blood-solidjs/actions/workflows/build.yml)
+
+**[Documentation](https://jsjohnst.github.io/blood-solidjs/)** | [API](https://jsjohnst.github.io/blood-solidjs/api/) | [Releases](https://github.com/jsjohnst/blood-solidjs/releases)
+
 [SolidJS](https://solidjs.com) pages for [Blood](https://github.com/anomalyco/blood)'s own `http` server. Handlers in Blood name a Solid component and give it typed props. Pages are rendered on the server **inside the Blood process**, then Solid takes over in the browser.
 
 ```blood
 @http.get(path: "/hello/{name}")
-fn hello(name: str) -> http.Response { solid.page("Hello", HelloProps { name: name.clone() }) }
+fn hello(name: str) -> http.Response {
+    solid.page("Hello", HelloProps { name: name.clone() })
+}
 ```
 
 ```tsx
@@ -191,7 +197,9 @@ mkdir -p dist && blood build todos.main -o dist/todos
 npx playwright install chromium && npm run test:e2e
 ```
 
-`solid/` and `solid/ssr/` are the Blood packages, `js/` is the npm one, and one tag releases them together. Run the example with `./dist/todos` from the root of the repository.
+`solid/` and `solid/ssr/` are the Blood packages, `js/` is the npm one, and one tag releases them together. Run the example with `./dist/todos` from the root of the repository. The website in `site/` is made from this file and the comments in the source: `cd site && npm install && npm run build`.
+
+Every push to `main` updates the [`edge` build](https://github.com/jsjohnst/blood-solidjs/releases/tag/edge) and the website. To release, set the version in `package.json` and both `package.blood` files, describe it in `CHANGELOG.md`, then push a tag such as `v0.2.0`.
 
 ## License
 

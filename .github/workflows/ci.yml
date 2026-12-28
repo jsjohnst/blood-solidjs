@@ -1,21 +1,22 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
   pull_request:
+  # build.yml runs these checks before it publishes anything.
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  test:
+  web:
+    name: npm package and website
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -23,39 +24,66 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            examples/todos/web/package-lock.json
-      - name: Install Blood
-        run: |
-          version="$(sed -n 's/^ *toolchain: "\(.*\)"$/\1/p' workspace.blood)"
-          curl -fsSL -o "$RUNNER_TEMP/install.sh" "https://raw.githubusercontent.com/anomalyco/blood/v${version}/tools/install/install.sh"
-          sh "$RUNNER_TEMP/install.sh" --version "${version}"
-          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
-
+          package-manager-cache: false
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - name: Every file agrees on the version
+        run: node scripts/release-notes.mjs
+      - name: Build the website
+        working-directory: site
+        run: |
+          npm ci
+          npm run build
 
-      - run: blood pkg fetch
+  blood:
+    name: Blood (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
       # One at a time: run together, they cancel each other.
       - run: blood check
       - run: blood lint
       - run: blood test
 
+  example:
+    name: Example in a browser
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: npm ci
       - name: Build the example
-        run: |
-          mkdir -p dist
-          blood build todos.main -o dist/todos
+        run: bash scripts/build-example.sh
       - name: The example's TypeScript types are current
         run: |
           ./dist/todos types
           git diff --exit-code
-      - name: Build the example's pages
-        working-directory: examples/todos/web
-        run: |
-          npm ci
-          npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
+      - name: Pack the npm package
+        run: npm pack --pack-destination dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'pull_request'
+        with:
+          name: build
+          path: dist/*.*
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: playwright
+          path: test-results
+          if-no-files-found: ignore
+          retention-days: 7
