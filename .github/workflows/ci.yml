@@ -63,7 +63,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - run: npm ci
       - name: Build the example
         run: bash scripts/build-example.sh
       - name: The example's TypeScript types are current

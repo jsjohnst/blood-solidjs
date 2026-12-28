@@ -4,6 +4,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# The example uses the npm package from this folder, along with what is installed here.
+npm ci
 (cd examples/todos/web && npm ci && npm run build)
 mkdir -p dist
 blood build todos.main -o dist/todos
