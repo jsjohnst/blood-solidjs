@@ -203,3 +203,28 @@ test("a link clicked while going back keeps the entry gone back to", async ({ pa
   await expect(page).toHaveTitle("Todos");
   await expect(page).toHaveURL("/");
 });
+
+test("a submission that a link overtakes after a deploy does not cancel the link", async ({ page }) => {
+  await page.goto("/");
+  let release = () => {};
+  const wait = new Promise<void>(done => (release = done));
+  // The server has a newer build by now, so the link loads its document, which takes a while.
+  await page.route(/\/(about)?$/, async route => {
+    const request = route.request();
+    if (request.method() === "POST") {
+      await wait;
+      return route.fulfill({ status: 204, headers: { "X-Blood-Solid-Location": "/" } });
+    }
+    if (request.headers()["x-blood-solid"]) {
+      return route.fulfill({ headers: { "X-Blood-Solid": "true" }, json: { component: "About", props: {}, url: "/about", version: "newer" } });
+    }
+    release();
+    await new Promise(done => setTimeout(done, 700));
+    await route.fallback().catch(() => {}); // The browser gave up on it.
+  });
+  await page.getByLabel("New todo").fill("Before the deploy");
+  await page.getByRole("button", { name: "Add" }).click();
+  await page.getByRole("link", { name: "About" }).click();
+  await expect(page).toHaveURL("/about");
+  await expect(page).toHaveTitle("About");
+});

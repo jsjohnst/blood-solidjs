@@ -1,6 +1,11 @@
 name: Set up
 description: Installs Blood at the version workspace.blood pins, and Node.js
 
+inputs:
+  cache:
+    description: What the job compiles. Jobs with the same name share a cache.
+    required: true
+
 runs:
   using: composite
   steps:
@@ -15,6 +20,21 @@ runs:
         curl -fsSL --retry 3 -o "$RUNNER_TEMP/install.sh" "https://raw.githubusercontent.com/anomalyco/blood/v${version}/tools/install/install.sh"
         sh "$RUNNER_TEMP/install.sh" --version "${version}"
         echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+    # Keeps compiled code between runs, which is most of the time they take. A release has none, so it is
+    # always compiled from its source.
+    - name: Keep Blood's store with its cache
+      shell: bash
+      run: |
+        echo "BLOOD_DB=$HOME/.cache/blood/db" >> "$GITHUB_ENV"
+        # Tests always run, also when nothing they reach has changed.
+        echo "BLOOD_NO_VERDICT_CACHE=1" >> "$GITHUB_ENV"
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: github.ref_type != 'tag'
+      with:
+        path: ~/.cache/blood
+        # Nearly all of it is the JavaScript engine, so a change to this repository can reuse an older one.
+        key: blood-${{ inputs.cache }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('workspace.blood', 'package.lock') }}-${{ hashFiles('**/*.blood') }}
+        restore-keys: blood-${{ inputs.cache }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('workspace.blood', 'package.lock') }}-
     - name: Fetch Blood packages
       shell: bash
       run: blood pkg fetch
