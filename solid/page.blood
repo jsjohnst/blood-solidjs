@@ -1,0 +1,59 @@
+/// [Solid](https://solidjs.com) pages for Blood's `http` package.
+///
+/// A handler answers with [[page]]: the name of a Solid component and a Blood value for its props.
+/// The [[Site]] layer turns that answer into a whole HTML document on a first visit, and into JSON
+/// when the page already in the browser asks for the next one. [[Bundle]] holds what Vite built.
+namespace solid
+
+/// Marks an answer that [[Site]] has yet to finish.
+priv const PAGE_TYPE: str = "application/vnd.blood-solid.page+json"
+
+/// Sent by the browser half to ask for a page's data, and by [[Site]] on the answer.
+priv const HEADER: str = "X-Blood-Solid"
+
+/// Where a redirect leads, for the browser half to go there itself.
+priv const LOCATION: str = "X-Blood-Solid-Location"
+
+/// Answers with the Solid component `component` and its `props`.
+///
+/// `component` is the file's path under the pages folder, without its extension: `"Todos"` or
+/// `"admin/Users"`. `props` must encode to a JSON object, as a struct does. Everything in it reaches
+/// the browser, so keep secrets out.
+pub fn page<T: std.Json>(component: str, props: T, status: u16 = 200) -> http.Response {
+    http.Response.text(status, "{\"component\":${std.json.encode(component)},\"props\":${std.json.encode(props)}}")
+        .with_content_type(PAGE_TYPE)
+}
+
+/// Sends the browser to `url` with a `GET`, as after a form that was accepted.
+pub fn redirect(url: str) -> http.Response { http.Response.empty(303).with_header("Location", url) }
+
+/// Tells the browser half where `res` redirects to. A script's own request would follow the redirect
+/// without saying, and fail when it leads to another site. `None` when `res` is not a redirect, or is
+/// one that repeats the request's method and body.
+priv fn redirect_answer(res: http.Response) -> Option<http.Response> {
+    if !(res.status == 301 || res.status == 302 || res.status == 303) { return .None }
+    let .Some(url) = res.header("Location") else { return .None }
+    let out = http.Response { status: 204, content_type: "", headers: res.headers.clone(), body: .Empty }
+    .Some(out.with_header(LOCATION, url).with_header("Cache-Control", "no-store").with_added_header("Vary", HEADER))
+}
+
+/// The unfinished page in `res`, when it is one.
+priv fn page_of(res: http.Response) -> Option<str> {
+    if res.content_type != PAGE_TYPE { return .None }
+    match res.body {
+        .Text(text) => .Some(text.clone()),
+        .Empty | .Bytes(_) | .SizedEmpty(_) => .None,
+    }
+}
+
+/// Adds what the handler does not know: where the page is, and which build it belongs to.
+priv fn finish_page(page: str, url: str, version: str) -> str {
+    let open = page[0..page.len() - 1]
+    "$open,\"url\":${std.json.encode(url)},\"version\":${std.json.encode(version)}}"
+}
+
+priv fn url_of(req: http.Request) -> str {
+    let path = std.bytes.to_str(req.path()) ?? "/"
+    let query = std.bytes.to_str(req.query()) ?? ""
+    if query.is_empty() { path } else { "$path?$query" }
+}

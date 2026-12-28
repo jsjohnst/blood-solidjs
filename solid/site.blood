@@ -1,0 +1,97 @@
+namespace solid
+
+/// A page rendered to HTML before it is sent.
+@derive(std.Json, Eq)
+pub struct Rendered {
+    /// Tags the page's components asked for in `<head>`, such as `<title>`.
+    pub head: str,
+    pub body: str,
+}
+
+/// Renders pages on the server.
+pub service Renderer default Renderer.Browser {
+    /// The HTML of `page`, the JSON that the browser half would start from. `None` leaves the page to
+    /// the browser, so an implementation that fails should say so in the log and answer that.
+    fn render(page: str) -> Option<Rendered>
+}
+
+/// Leaves every page to the browser.
+pub layer Renderer.Browser: Renderer {
+    fn render(page: str) -> Option<Rendered> { .None }
+}
+
+/// The parts of the HTML document that are the same for every page.
+pub struct Options {
+    /// The language of the pages, for `<html lang>`.
+    pub lang: str = "en",
+    /// The title of a page that does not set its own. Without one, such a page keeps the title of the
+    /// page before it.
+    pub title: str = "",
+    /// More tags for `<head>`, such as an icon.
+    pub head: html.Html = html.Html.empty(),
+}
+
+/// Serves the files in `bundle`, and finishes each [[page]] the app inside answers with. Other answers
+/// pass through unchanged. List it after your app.
+pub layer Site(move bundle: Bundle, move options: Options): http.App needs { http.App, Renderer } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { http.App.routes(mut b)? }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        if req.method() is .Get | .Head {
+            if file_answer(bundle, req) is .Some(file) { return file }
+        }
+        let url = url_of(req)
+        let wants_data = req.header(HEADER).is_some()
+        let res = http.App.handle(mut req)
+        let .Some(unfinished) = page_of(res) else {
+            return if wants_data { redirect_answer(res) ?? res } else { res }
+        }
+        let page = finish_page(unfinished, url, bundle.version)
+        let out = if wants_data {
+            answer(res, "application/json", page).with_header(HEADER, "true")
+        } else {
+            answer(res, "text/html; charset=utf-8", document(bundle, options, page, component_of(unfinished), Renderer.render(page)))
+        }
+        // The same URL has two answers, and both can hold one visitor's data.
+        if out.header("Cache-Control").is_none() { out = out.with_header("Cache-Control", "private, no-cache") }
+        out.with_added_header("Vary", HEADER)
+    }
+}
+
+/// `res` with another body. Its status and headers, such as cookies, stay.
+priv fn answer(res: http.Response, content_type: str, move body: str) -> http.Response {
+    http.Response { status: res.status, content_type: content_type.clone(), headers: res.headers.clone(), body: .Text(body) }
+}
+
+/// Reads no further than the name, which [[page]] writes first.
+priv fn component_of(page: str) -> Option<str> {
+    try { .Some(std.json.Cursor.new(page).field("component")?.as_str()?) } catch { std.json.Bad => .None }
+}
+
+priv fn document(bundle: Bundle, options: Options, page: str, component: Option<str>, rendered: Option<Rendered>) -> str {
+    let shown = rendered ?? Rendered { head: "", body: "" }
+    let out = "<!doctype html><html lang=\"${html.escape_attr(options.lang)}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+    if !options.title.is_empty() && !shown.head.contains("<title") { out.push("<title>${html.escape_text(options.title)}</title>") }
+    out.push(options.head.as_str())
+    push_styles(mut out, bundle.entry)
+    if bundle.pages.get_view(component ?? "") is .Some(chunk) {
+        push_styles(mut out, chunk)
+        push_preloads(mut out, chunk)
+    }
+    push_preloads(mut out, bundle.entry)
+    for src in bundle.entry.scripts { out.push("<script type=\"module\" crossorigin src=\"${html.escape_attr(src)}\"></script>") }
+    out.push(shown.head)
+    // The browser half hydrates markup that is there, and renders into an empty element.
+    out.push("</head><body><div id=\"app\">${shown.body}</div>")
+    // The title is for pages without their own that follow one with. Without `<`, no text in the props can end the script.
+    out.push("<script id=\"blood-solid-page\" type=\"application/json\" data-title=\"${html.escape_attr(options.title)}\">${page.replace("<", "\\u003c")}</script></body></html>")
+    out
+}
+
+priv fn push_styles(mut out: str, chunk: Chunk) {
+    for href in chunk.styles { out.push("<link rel=\"stylesheet\" crossorigin href=\"${html.escape_attr(href)}\">") }
+}
+
+priv fn push_preloads(mut out: str, chunk: Chunk) {
+    for href in chunk.preloads { out.push("<link rel=\"modulepreload\" crossorigin href=\"${html.escape_attr(href)}\">") }
+}

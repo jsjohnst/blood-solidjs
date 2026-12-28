@@ -1,0 +1,176 @@
+namespace solid
+
+@derive(std.Json)
+priv struct HelloProps { name: str }
+
+priv layer Greetings: http.App {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(.Get, "/", 0)?
+        b.add(.Post, "/", 1)?
+        b.add(.Get, "/plain", 2)?
+        b.add(.Get, "/assets/{name}", 3)?
+        b.add(.Get, "/moved", 4)?
+        b.add(.Post, "/again", 5)?
+    }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        if http.unmatched_response(req) is .Some(other) { return other }
+        match req.route_id {
+            0 => page("Hello", HelloProps { name: "Ada </script><b>" }).with_header("Set-Cookie", "a=b"),
+            1 => page("Hello", HelloProps { name: "" }, 422),
+            2 => http.Response.text(200, "plain"),
+            4 => redirect("https://pay.example/1").with_header("Set-Cookie", "a=b"),
+            5 => http.Response.empty(307).with_header("Location", "/"),
+            _ => http.Response.text(200, "from the app"),
+        }
+    }
+}
+
+/// Renders the page's own JSON, so a test can see what it was given.
+priv layer Renderer.Echo: Renderer {
+    fn render(page: str) -> Option<Rendered> { .Some(Rendered { head: "<title>Echo</title>", body: "<p>${page.len() > 0}</p>" }) }
+}
+
+priv const MANIFEST: str = r#"{"version":"v1","base":"/","assets":"assets/","hashed":["assets/client-1.js"],"entry":{"scripts":["/assets/client-1.js"],"preloads":["/assets/solid-1.js"],"styles":["/assets/app.css"]},"pages":{"Hello":{"preloads":["/assets/Hello-1.js"],"styles":["/assets/Hello.css"]}}}"#
+
+priv fn write_build() needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("dist/client/assets")?
+    std.sys.Fs.make_dir_all("dist/server")?
+    std.sys.write_text("dist/manifest.json", MANIFEST)?
+    std.sys.write_text("dist/server/ssr.js", "render()")?
+    std.sys.write_text("dist/client/robots.txt", "ok")?
+    std.sys.write_text("dist/client/my café.txt", "ok")?
+    std.sys.write_text("dist/client/assets/logo.svg", "<svg/>")?
+    std.sys.write_text("dist/client/assets/client-1.js", "let a = 1;\n".repeat(100))?
+}
+
+priv fn text_of(res: http.Response) -> str {
+    match res.body {
+        .Text(text) => text.clone(),
+        .Bytes(bytes) => std.bytes.to_str(bytes) ?? "(not text)",
+        .Empty | .SizedEmpty(_) => "",
+    }
+}
+
+test "a first visit gets a document, and the browser half gets the page's data" {
+    provide { std.sys.MemFs } {
+        write_build()?
+        let bundle = Bundle.load("dist")?
+        assert bundle.server_script() == "render()"
+        provide { Greetings, Renderer.Browser, Site(bundle, Options { title: "A & B" }) } {
+            let first = http.call(.Get, "/?q=1")
+            let html = text_of(first)
+            assert first.status == 200 && first.content_type == "text/html; charset=utf-8"
+            assert first.header("Set-Cookie") == .Some("a=b")
+            assert first.header("Vary") == .Some("X-Blood-Solid")
+            assert first.header("Cache-Control") == .Some("private, no-cache")
+            assert html.starts_with("<!doctype html><html lang=\"en\">")
+            assert html.contains("<title>A &amp; B</title>")
+            assert html.contains("<link rel=\"stylesheet\" crossorigin href=\"/assets/app.css\"><link rel=\"stylesheet\" crossorigin href=\"/assets/Hello.css\">")
+            assert html.contains("<link rel=\"modulepreload\" crossorigin href=\"/assets/Hello-1.js\">")
+            assert html.contains("<script type=\"module\" crossorigin src=\"/assets/client-1.js\"></script>")
+            assert html.contains("<div id=\"app\"></div>") && html.contains("data-title=\"A &amp; B\"")
+
+            let next = http.call(.Get, "/?q=1", "X-Blood-Solid: true\r\n")
+            assert next.content_type == "application/json" && next.header("X-Blood-Solid") == .Some("true")
+            assert text_of(next) == r#"{"component":"Hello","props":{"name":"Ada </script><b>"},"url":"/?q=1","version":"v1"}"#
+        }
+    }
+}
+
+test "text in the props cannot end the script that carries them" {
+    provide { Greetings, Renderer.Browser, Site(Bundle.dev(), Options {}) } {
+        let html = text_of(http.call(.Get, "/"))
+        assert html.contains("Ada \\u003c/script>\\u003cb>")
+        assert !html.contains("Ada </script>")
+    }
+}
+
+test "a page keeps its status, and other answers pass through" {
+    provide { Greetings, Renderer.Browser, Site(Bundle.dev(), Options {}) } {
+        assert http.call(.Post, "/").status == 422
+        assert text_of(http.call(.Get, "/plain")) == "plain"
+        assert http.call(.Get, "/plain").header("Vary") is .None
+        assert http.call(.Get, "/missing").status == 404
+        assert http.call(.Get, "/plain", "X-Blood-Solid: true\r\n").header("X-Blood-Solid") is .None
+    }
+}
+
+test "a rendered page is in the document, and its title replaces the default" {
+    provide { Greetings, Renderer.Echo, Site(Bundle.dev(), Options { title: "Default" }) } {
+        let html = text_of(http.call(.Get, "/"))
+        assert html.contains("<div id=\"app\"><p>true</p></div>")
+        assert html.contains("<title>Echo</title>") && !html.contains("<title>Default")
+    }
+}
+
+test "built files are served from memory, with caching that fits their names" {
+    provide { std.sys.MemFs } {
+        write_build()?
+        provide { Greetings, Renderer.Browser, Site(Bundle.load("dist")?, Options {}) } {
+            let script = http.call(.Get, "/assets/client-1.js")
+            assert script.status == 200 && script.content_type.contains("javascript")
+            assert script.header("Cache-Control") == .Some("public, max-age=31536000, immutable")
+            assert script.header("Vary") == .Some("Accept-Encoding") && script.header("Content-Encoding") is .None
+            let zipped = http.call(.Get, "/assets/client-1.js", "Accept-Encoding: br, gzip\r\n")
+            assert zipped.header("Content-Encoding") == .Some("gzip")
+            assert http.call(.Get, "/assets/client-1.js", "Accept-Encoding: gzip;q=0\r\n").header("Content-Encoding") is .None
+
+            let robots = http.call(.Get, "/robots.txt")
+            assert text_of(robots) == "ok" && robots.header("Cache-Control") == .Some("no-cache")
+            let etag = robots.header("ETag") ?? ""
+            assert http.call(.Get, "/robots.txt", "If-None-Match: \"x\", W/$etag\r\n").status == 304
+
+            // From the public folder, so its name stays when it changes.
+            assert http.call(.Get, "/assets/logo.svg").header("Cache-Control") == .Some("no-cache")
+            assert text_of(http.call(.Get, "/my%20caf%C3%A9.txt")) == "ok"
+            assert http.call(.Get, "/bad%2").status == 400
+
+            // The app has a route here, but a hashed file is the build's or nobody's.
+            assert http.call(.Get, "/assets/old.js").status == 404
+            assert http.call(.Get, "/manifest.json").status == 404
+        }
+    }
+}
+
+test "a build with a base answers for the files under it" {
+    provide { std.sys.MemFs } {
+        write_build()?
+        std.sys.write_text("dist/manifest.json", MANIFEST.replace("\"base\":\"/\"", "\"base\":\"/app/\""))?
+        provide { Greetings, Renderer.Browser, Site(Bundle.load("dist")?, Options {}) } {
+            assert http.call(.Get, "/app/assets/client-1.js").status == 200
+            assert http.call(.Get, "/app/assets/old.js").status == 404
+            assert text_of(http.call(.Get, "/assets/client-1.js")) == "from the app"
+        }
+    }
+}
+
+test "the browser half is told where a redirect leads, and a browser is redirected" {
+    provide { Greetings, Renderer.Browser, Site(Bundle.dev(), Options {}) } {
+        let told = http.call(.Get, "/moved", "X-Blood-Solid: true\r\n")
+        assert told.status == 204 && told.header("X-Blood-Solid-Location") == .Some("https://pay.example/1")
+        assert told.header("Set-Cookie") == .Some("a=b")
+        assert http.call(.Get, "/moved").status == 303
+        assert http.call(.Post, "/again", "X-Blood-Solid: true\r\n").status == 307
+    }
+}
+
+priv fn load_fault(dir: str) -> str needs { std.sys.Fs } {
+    try {
+        let _ = Bundle.load(dir)?
+        "none"
+    } catch {
+        Bundle.Error.NotBuilt(missing) => "$missing is not built",
+        Bundle.Error.BadManifest(path) => "$path is bad",
+        std.sys.IoError { .. } => "io",
+    }
+}
+
+test "a folder without a build says so" {
+    provide { std.sys.MemFs } {
+        assert load_fault("nowhere") == "nowhere is not built"
+        std.sys.Fs.make_dir_all("dist")?
+        std.sys.write_text("dist/manifest.json", "{}")?
+        assert load_fault("dist") == "dist/manifest.json is bad"
+    }
+}

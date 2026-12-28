@@ -1,0 +1,169 @@
+namespace solid
+
+/// What `vite build` made with the `blood-solidjs` plugin, held in memory.
+///
+/// Requests look files up here and never reach the disk, so no URL can name a file outside the
+/// build. Restart the server to pick up a new one.
+pub struct Bundle {
+    priv version: str,
+    /// The path all built files are under, with a slash at each end.
+    priv base: str,
+    /// The folder of hashed files, as `assets/`. Empty when they have none of their own.
+    priv assets: str,
+    priv entry: Chunk,
+    priv pages: Map<str, Chunk>,
+    /// By path in the build, as `assets/app.css`.
+    priv files: Map<str, Asset>,
+    priv server: str,
+}
+
+pub enum Bundle.Error {
+    /// `dir` has no `manifest.json`: the web app has not been built.
+    NotBuilt { dir: str }
+    /// `manifest.json` is not one the plugin writes.
+    BadManifest { path: str }
+}
+
+/// The scripts and styles one entry or page needs, as URLs.
+@derive(std.Json)
+priv struct Chunk {
+    /// Loaded as modules.
+    scripts: Vec<str> = [],
+    /// Fetched early, because the scripts import them.
+    preloads: Vec<str> = [],
+    styles: Vec<str> = [],
+}
+
+@derive(std.Json)
+priv struct Manifest {
+    version: str,
+    base: str,
+    assets: str,
+    /// The files whose names change with their contents.
+    hashed: Vec<str>,
+    entry: Chunk,
+    pages: Map<str, Chunk>,
+}
+
+/// One built file.
+priv struct Asset {
+    content_type: str,
+    etag: str,
+    bytes: Vec<u8>,
+    /// Set only when gzip made the file smaller.
+    gzipped: Option<Vec<u8>>,
+    hashed: bool,
+}
+
+priv const CLIENT_ENTRY: str = "/@id/virtual:blood-solid/client"
+
+/// Reads the build in `dir`, the `outDir` of your Vite config.
+pub fn Bundle.load(dir: str) -> Bundle needs { std.sys.Fs } fails { Bundle.Error, std.sys.IoError } {
+    let path = std.path.join(dir, "manifest.json")
+    if !std.sys.Fs.exists(path)? { fail Bundle.Error.NotBuilt { dir: dir.clone() } }
+    let text = std.sys.Fs.read_text(path) catch {
+        std.Malformed { .. } => fail Bundle.Error.BadManifest { path: path.clone() },
+        _ => ?,
+    }
+    let manifest = std.json.decode<Manifest>(text) catch { _ => fail Bundle.Error.BadManifest { path: path.clone() } }
+    let files: Map<str, Asset> = Map.new()
+    let hashed: Set<str> = Set.new()
+    for name in manifest.hashed { let _ = hashed.insert(name.clone()) }
+    load_dir(mut files, hashed, std.path.join(dir, "client"), "")?
+    let script = std.path.join(dir, "server/ssr.js")
+    let server = if std.sys.Fs.exists(script)? { std.bytes.to_str(std.sys.Fs.read(script)?) ?? "" } else { "" }
+    Bundle { version: manifest.version, base: manifest.base, assets: manifest.assets, entry: manifest.entry, pages: manifest.pages, files, server }
+}
+
+/// Pages whose scripts come from Vite's development server at `origin`, with hot reload. They render
+/// in the browser only. With a `base` in your Vite config, add it: `http://localhost:5173/app`.
+pub fn Bundle.dev(origin: str = "http://localhost:5173") -> Bundle {
+    let entry = Chunk { scripts: ["$origin/@vite/client", "$origin$CLIENT_ENTRY"] }
+    Bundle { version: "dev", base: "/", assets: "", entry, pages: Map.new(), files: Map.new(), server: "" }
+}
+
+/// The script that renders pages on the server, for a [[Renderer]] such as `solid.ssr.Embedded`.
+/// Empty when there is none, as in development.
+pub fn Bundle.server_script(bundle: Bundle) -> str { bundle.server.clone() }
+
+/// How many files the browser can ask for.
+pub fn Bundle.len(bundle: Bundle) -> u64 { bundle.files.len() }
+
+/// Adds the files in `dir`. `under` is its own path in the build, empty or ending in a slash.
+priv fn load_dir(mut files: Map<str, Asset>, hashed: Set<str>, dir: str, under: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for entry in std.sys.Fs.list(dir)? {
+        let path = std.path.join(dir, entry.name)
+        let name = "$under${entry.name}"
+        match entry.kind {
+            .Dir => load_dir(mut files, hashed, path, "$name/")?,
+            .File => {
+                let asset = Asset.new(entry.name, std.sys.Fs.read(path)?, hashed.contains(name))
+                files.insert(name, asset)
+            },
+            // A link could lead out of the build.
+            _ => (),
+        }
+    }
+}
+
+priv fn Asset.new(name: str, move bytes: Vec<u8>, hashed: bool) -> Asset {
+    let kind = std.mime.from_path(name) ?? "application/octet-stream"
+    let text = is_text(kind)
+    let gzipped: Option<Vec<u8>> = .None
+    if text {
+        let packed = std.compress.gzip.compress(bytes)
+        if packed.len() < bytes.len() { gzipped = .Some(move packed) }
+    }
+    let digest = std.enc.hex_32(std.hash.blake3(bytes))
+    Asset { content_type: if text { "$kind; charset=utf-8" } else { kind }, etag: "\"${digest[0..32]}\"", bytes, gzipped, hashed }
+}
+
+priv fn is_text(kind: str) -> bool {
+    kind.starts_with("text/") || kind.ends_with("+json") || kind.ends_with("+xml") || kind == "application/json" || kind == "application/javascript"
+}
+
+/// The answer to a request for a built file, or `None` when the build has no such file.
+priv fn file_answer(bundle: Bundle, req: http.Request) -> Option<http.Response> {
+    let raw = std.bytes.to_str(req.path()) ?? ""
+    if !raw.starts_with(bundle.base) { return .None }
+    let path = std.bytes.to_str(std.enc.percent_decode_bytes(raw[bundle.base.len()..raw.len()]) catch { std.Malformed { .. } => return .None }) ?? ""
+    let .Some(asset) = bundle.files.get_view(path) else {
+        // Vite puts the hash of each file in its name here. A missing one belongs to another build,
+        // and a page of HTML in its place would only hide that.
+        return if !bundle.assets.is_empty() && path.starts_with(bundle.assets) { .Some(http.Response.status(404)) } else { .None }
+    }
+    let cache = if asset.hashed { "public, max-age=31536000, immutable" } else { "no-cache" }
+    if names_etag(req.header("If-None-Match") ?? "", asset.etag) {
+        return .Some(http.Response.empty(304).with_header("ETag", asset.etag).with_header("Cache-Control", cache))
+    }
+    let packed: Option<Vec<u8>> = if accepts_gzip(req.header("Accept-Encoding") ?? "") { asset.gzipped.clone() } else { .None }
+    let zipped = packed.is_some()
+    let res = http.Response.bytes(200, packed ?? asset.bytes.clone())
+        .with_content_type(asset.content_type)
+        .with_header("Cache-Control", cache)
+        .with_header("ETag", asset.etag)
+        .with_header("X-Content-Type-Options", "nosniff")
+    if asset.gzipped.is_some() { res = res.with_header("Vary", "Accept-Encoding") }
+    if zipped { res = res.with_header("Content-Encoding", "gzip") }
+    .Some(res)
+}
+
+priv fn names_etag(header: str, etag: str) -> bool {
+    for part in header.split(",") {
+        let tag = part.trim()
+        if tag == "*" || tag == etag || tag == "W/$etag" { return true }
+    }
+    false
+}
+
+/// Whether an `Accept-Encoding` value allows gzip. `gzip;q=0` refuses it.
+priv fn accepts_gzip(header: str) -> bool {
+    for part in header.split(",") {
+        let pieces = part.split(";")
+        if !pieces[0].trim().eq_ignore_ascii_case("gzip") { continue }
+        if pieces.len() < 2 { return true }
+        let weight = pieces[1].trim().replace(" ", "")
+        return !(weight == "q=0" || weight == "q=0.0" || weight == "q=0.00" || weight == "q=0.000")
+    }
+    false
+}
