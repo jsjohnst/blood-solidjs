@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            examples/todos/web/package-lock.json
+      - name: Install Blood
+        run: |
+          version="$(sed -n 's/^ *toolchain: "\(.*\)"$/\1/p' workspace.blood)"
+          curl -fsSL -o "$RUNNER_TEMP/install.sh" "https://raw.githubusercontent.com/anomalyco/blood/v${version}/tools/install/install.sh"
+          sh "$RUNNER_TEMP/install.sh" --version "${version}"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+      - run: blood pkg fetch
+      # One at a time: run together, they cancel each other.
+      - run: blood check
+      - run: blood lint
+      - run: blood test
+
+      - name: Build the example
+        run: |
+          mkdir -p dist
+          blood build todos.main -o dist/todos
+      - name: The example's TypeScript types are current
+        run: |
+          ./dist/todos types
+          git diff --exit-code
+      - name: Build the example's pages
+        working-directory: examples/todos/web
+        run: |
+          npm ci
+          npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
