@@ -9,7 +9,7 @@
     "url": "git+https://github.com/jsjohnst/blood-solidjs.git"
   },
   "keywords": ["blood", "blood-lang", "solidjs", "ssr", "vite-plugin"],
-  "files": ["js", "!js/*.test.js"],
+  "files": ["js", "!js/*.test.js", "AGENTS.md"],
   "exports": {
     ".": "./js/index.ts",
     "./client": "./js/client.tsx",
@@ -25,7 +25,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "node --test js/*.test.js",
+    "test": "node --test js/*.test.js scripts/*.test.js",
     "test:e2e": "playwright test"
   },
   "peerDependencies": {

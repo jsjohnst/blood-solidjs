@@ -31,6 +31,8 @@ export default function Hello(props: HelloProps) {
 
 ## Add it to your project
 
+Working with a coding agent? Point it at [AGENTS.md](AGENTS.md).
+
 You need Blood 0.0.25, Clang 16+ and Node.js 22.12+. Keep the web app **beside** the Blood package, not in it: Blood refuses the symbolic links in `node_modules`.
 
 ```text
@@ -73,8 +75,9 @@ These capabilities and grants are the ones Blood's `http` needs. This package ad
 In `web/`:
 
 ```sh
+npm init -y && npm pkg set type=module
 npm install solid-js @solidjs/web github:jsjohnst/blood-solidjs#v0.1.0
-npm install -D vite @solidjs/vite-plugin
+npm install -D vite @solidjs/vite-plugin typescript
 ```
 
 ```ts
@@ -84,6 +87,8 @@ import { defineConfig } from "vite";
 
 export default defineConfig({ plugins: [bloodSolid()] });
 ```
+
+For TypeScript, start from the example's [`tsconfig.json`](examples/todos/web/tsconfig.json), which sets the `jsx` options Solid needs.
 
 There is no entry file and no `index.html`. Each file in `src/pages` is a page, and `src/layout.tsx` wraps them all if you have one.
 
@@ -155,13 +160,18 @@ For a page's title, use Solid's `useHead({ tag: "title", props: { children: "Abo
 
 ### Types for your props
 
+Give your server a command that writes them, at the top of the `provide` block in `main`:
+
 ```blood
-let types = solid.Types.new()
-types.add<HelloProps>("HelloProps")
-std.sys.write_text("../web/src/props.ts", types.text())?
+if (std.sys.Env.arg(0) ?? "") == "types" {
+    let types = solid.Types.new()
+    types.add<HelloProps>("HelloProps")
+    std.sys.write_text("../web/src/props.ts", types.text())?
+    return
+}
 ```
 
-Run it from a command of your server, as the example's `todos types` does.
+Run `blood run -- types` in `server/` after each change to the props, then import them with `import type { HelloProps } from "../props"`. `npx tsc --noEmit` in `web/` checks the pages against them.
 
 ### Develop with hot reload
 

@@ -135,6 +135,8 @@ for (const [name, html] of Object.entries(pages)) {
   await writeFile(new URL(name, out), html);
 }
 for (const file of ["style.css", "icon.svg"]) await cp(new URL(file, import.meta.url), new URL(file, out));
+// Where agents look for a site's guide to itself.
+await cp(new URL("AGENTS.md", root), new URL("llms.txt", out));
 for (const [font, file] of [["archivo", "archivo-latin-standard-normal"], ["jetbrains-mono", "jetbrains-mono-latin-wght-normal"]]) {
   await cp(new URL(`node_modules/@fontsource-variable/${font}/files/${file}.woff2`, import.meta.url), new URL(`${font}.woff2`, out));
 }

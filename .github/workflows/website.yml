@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     # What the website is made from.
-    paths: [README.md, "solid/**.blood", "js/**", "site/**", .github/workflows/website.yml]
+    paths: [README.md, AGENTS.md, "solid/**.blood", "js/**", "site/**", .github/workflows/website.yml]
   workflow_dispatch:
 
 permissions:
