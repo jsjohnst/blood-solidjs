@@ -5,8 +5,8 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
-    # Documentation doesn't change the build, and website.yml publishes it. Tags always build.
-    # The same list is in ci.yml.
+    # Documentation isn't worth a build: website.yml publishes it, and the copies of README.md and AGENTS.md
+    # in edge's npm package can wait for the next one. Tags always build. The same list is in ci.yml.
     paths-ignore: [README.md, AGENTS.md, CLAUDE.md, CHANGELOG.md, "site/**", .github/workflows/website.yml]
 
 permissions:
@@ -91,7 +91,8 @@ jobs:
           notes="The latest build of \`main\`, from $GITHUB_SHA. It changes without notice: use a version for anything you keep."
           if gh release view edge > /dev/null 2>&1; then
             # An old build can be run again. Don't compare with main, which can be ahead by documentation only.
-            if [ "$(gh api "repos/$GITHUB_REPOSITORY/compare/edge...$GITHUB_SHA" --jq .status)" = behind ]; then
+            status="$(gh api "repos/$GITHUB_REPOSITORY/compare/edge...$GITHUB_SHA" --jq .status)"
+            if [ "$status" = behind ]; then
               echo "edge is already newer than this build"
               exit 0
             fi
