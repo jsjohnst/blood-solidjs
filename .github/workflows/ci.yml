@@ -13,6 +13,33 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    name: What changed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The merge of the pull request, and its parents.
+          fetch-depth: 2
+      - id: diff
+        name: Look for more than documentation
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          # Only a pull request can skip checks. The same list is in build.yml.
+          if [ "$EVENT" = pull_request ]; then
+            files="$(git diff --name-only --no-renames HEAD^1 HEAD -- . \
+              ':!README.md' ':!AGENTS.md' ':!CLAUDE.md' ':!CHANGELOG.md' ':!site' ':!.github/workflows/website.yml')"
+          else
+            files="everything"
+          fi
+          echo "${files:-Only documentation}"
+          echo "code=$([ -n "$files" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
   web:
     name: npm package and website
     runs-on: ubuntu-24.04
@@ -38,6 +65,8 @@ jobs:
 
   blood:
     name: Blood (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
@@ -58,6 +87,8 @@ jobs:
 
   example:
     name: Example in a browser
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
