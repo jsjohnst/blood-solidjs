@@ -177,6 +177,12 @@ Run `blood run -- types` in `server/` after each change to the props, then impor
 
 Start `npx vite` in `web/`, and your server with `solid.Bundle.dev()` in place of `solid.Bundle.load(..)`. Open the **server's** address, not Vite's. Pages render in the browser only in this mode.
 
+## See it in a real project
+
+[bloodns](https://github.com/jsjohnst/bloodns) is a DNS server whose web interface is made with this package ([screenshots](https://jsjohnst.github.io/bloodns/)). Its [handlers](https://github.com/jsjohnst/bloodns/blob/main/admin/admin.blood) name [Solid pages](https://github.com/jsjohnst/bloodns/tree/main/web/src/pages) that keep themselves up to date, and the built files are part of the program, so it ships without a folder of them. It renders in the browser only, with `solid.Renderer.Browser`.
+
+For rendering on the server, see the small [todos example](examples/todos) in this repository.
+
 ## Know before you build on it
 
 - **Everything in the props reaches the browser.** Don't put secrets in them.
